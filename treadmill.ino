@@ -131,8 +131,10 @@ void setup() {
 #endif
   Serial.println("boot");
 
-  settingsInit();
+  // Bring the display up before touching NVS so the first visible frame is
+  // not delayed by settings storage (initDisplay no longer blocks on retries).
   initDisplay();
+  settingsInit();
   initButtons();
   updateDisplay(statusMsg, getDisplaySpeedTenths(), walkPhase, intervalPair, millis(), phaseTimer, phaseTotalSec);
 

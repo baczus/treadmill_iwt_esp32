@@ -204,31 +204,35 @@ static void test_display_survives_slow_boot() {
   // OLED powers up slower than the ESP32: first 2 probes NACK, then ACK.
   // Old code gave up after the first NACK -> display stayed dead.
   wire_fail_next(2);
+  unsigned long t0 = millis();
   setup();
-  CHECK(displayAvailable);
+  CHECK(millis() - t0 < 100);           // boot does not block on the panel
+  bool ok = run_until([]{ return displayAvailable; }, 1000);
+  CHECK(ok);                            // fast poll picks it up as soon as it ACKs
   wire_set_down(false);
 }
 
 static void test_display_late_init_after_boot_failure() {
   reset_fakes();
-  // Panel completely absent at boot: all 5 boot retries fail.
+  // Panel completely absent at boot: the immediate probe fails, but setup
+  // must not block waiting for it.
   wire_set_down(true);
+  unsigned long tBoot = millis();
   setup();
+  CHECK(millis() - tBoot < 100);
   CHECK(!displayAvailable);
 
-  // Panel appears later (power glitch cleared). Polling is throttled to
-  // 2 s so it must not recover immediately, but must recover after that.
+  // Panel appears later (power glitch cleared). Before the first successful
+  // init, retries happen quickly instead of waiting the 2 s recovery interval.
   wire_set_down(false);
   unsigned long t0 = millis();
-  updateDisplay("Ready", 0, 0, 0, t0 + 100, t0, 0);
-  CHECK(!displayAvailable);
+  updateDisplay("Ready", 0, 0, 0, t0 + 50, t0, 0);
+  CHECK(!displayAvailable);             // still inside the 100 ms retry window
 
-  advance_ms(2100);
+  advance_ms(100);
   unsigned long t1 = millis();
   updateDisplay("Ready", 0, 0, 0, t1, t1, 0);
   CHECK(displayAvailable);
-  CHECK(wire_end_count() >= 1);         // bus-clear ran before the retry
-  CHECK(wire_begin_count() >= 1);
 }
 
 static void test_display_runtime_bus_loss() {
@@ -250,6 +254,8 @@ static void test_display_runtime_bus_loss() {
   unsigned long t1 = millis();
   updateDisplay("Ready", 0, 0, 0, t1, t1, 0);
   CHECK(displayAvailable);
+  CHECK(wire_end_count() >= 1);         // runtime recovery clears the bus
+  CHECK(wire_begin_count() >= 1);
 }
 
 static void test_display_stays_up_when_idle() {

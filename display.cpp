@@ -43,14 +43,18 @@ static const unsigned long FRAME_INTERVAL_MS     = 100;   // max 10 fps
 static const unsigned long HEARTBEAT_MS          = 500;   // idle ACK probe
 static const unsigned long PERIODIC_REVIVE_MS    = 10000; // cheap protection against noise; 0 = off
 static const unsigned long POST_RF_REVIVE_MIN_MS = 1000;  // limit re-inits while a button is held
-static const unsigned long INIT_RETRY_INTERVAL_MS = 2000;
+static const unsigned long FIRST_INIT_RETRY_MS = 100;     // fast retries until the panel first ACKs
+static const unsigned long FIRST_INIT_FAST_WINDOW_MS = 2000; // then fall back to the slow cadence
+static const unsigned long INIT_RETRY_INTERVAL_MS = 2000; // recovery after a working panel was lost
 
 static unsigned long lastFrameMs = 0;
 static unsigned long lastProbeMs = 0;
 static unsigned long lastReviveMs = 0;
 static unsigned long lastInitAttemptMs = 0;
+static unsigned long firstInitStartMs = 0;
 static uint32_t lastHash = 0;
 static bool haveHash = false;
+static bool everReady = false;
 static volatile bool rfSuspect = false;
 
 void displayNotifyRfBurst() { rfSuspect = true; }
@@ -118,6 +122,7 @@ static bool tryInit() {
   u8g2.clearBuffer();
   applyDrawDefaults();
   displayAvailable = true;
+  everReady = true;
   unsigned long now = millis();
   lastFrameMs = now - FRAME_INTERVAL_MS;
   lastProbeMs = now;
@@ -126,26 +131,35 @@ static bool tryInit() {
 }
 
 void initDisplay() {
+  everReady = false;                         // fresh boot: use fast retries
+  firstInitStartMs = millis();
   u8g2.setBusClock(I2C_CLOCK_HZ);
   u8g2.setI2CAddress(OLED_ADDRESS << 1);     // U8g2 wants the 8-bit address
   u8g2.begin();                              // brings up Wire on SDA/SCL (harmless if panel absent)
   Wire.setTimeOut(50);
 
-  // The panel powers up slower than the MCU boots: retry a few times.
-  for (int i = 0; i < 5; i++) {
-    delay(200);
-    if (tryInit()) return;
-  }
-  Serial.println("OLED not found");
+  // Try immediately, then let displayPollInit() retry from loop(). The panel
+  // often powers up slower than the MCU, but blocking setup for 5 x 200 ms
+  // delayed the first visible frame (and could add a 2 s poll wait on top).
+  if (tryInit()) return;
+  Serial.println("OLED not found (will retry)");
   displayAvailable = false;
   lastInitAttemptMs = millis();
 }
 
 void displayPollInit(unsigned long now) {
   if (displayAvailable) return;
-  if (now - lastInitAttemptMs < INIT_RETRY_INTERVAL_MS) return;
+  // Until the panel has ACKed once, retry quickly so it appears as soon as it
+  // is ready. After a short window (or after a working panel was lost), use
+  // the slower recovery cadence so an absent panel isn't probed forever at
+  // 10 Hz.
+  unsigned long retryMs = INIT_RETRY_INTERVAL_MS;
+  if (!everReady && now - firstInitStartMs < FIRST_INIT_FAST_WINDOW_MS) {
+    retryMs = FIRST_INIT_RETRY_MS;
+  }
+  if (now - lastInitAttemptMs < retryMs) return;
   lastInitAttemptMs = now;
-  recoverBus();
+  if (everReady) recoverBus();
   if (tryInit()) Serial.println("OLED: late init ok");
 }
 

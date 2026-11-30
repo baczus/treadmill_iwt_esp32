@@ -179,7 +179,7 @@ Hold START for 3 s (only when idle, `walkActive == false`) to enter settings.
 The logic runs on a PC without hardware:
 
 ```sh
-test/run.sh    # builds with g++ and runs 86 checks
+test/run.sh    # builds with g++ and runs 88 checks
 ```
 
 - `test/stubs/` — Arduino/RCSwitch/Wire/U8g2/Preferences stubs, fake clock and buttons,

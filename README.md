@@ -52,7 +52,7 @@ test/run.sh
 ```
 
 This compiles the actual sketch against lightweight Arduino stubs and runs
-86 checks covering button timing, the full interval sequence (exact RF signal
+88 checks covering button timing, the full interval sequence (exact RF signal
 counts), stop-mid-walk safety, the settings menu, and display robustness
 (slow SSD1306 power-up, late init without power cycle, I2C bus recovery,
 RF-triggered re-init, frame deduplication and forced speed repaints).
