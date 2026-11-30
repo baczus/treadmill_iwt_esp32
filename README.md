@@ -35,7 +35,7 @@ each UP/DOWN pulse changes speed by 0.1 km/h.
 ### Prerequisites
 
 - Arduino IDE or arduino-cli with ESP32 board support
-- Libraries: `RCSwitch`, `Adafruit GFX`, `Adafruit SSD1306`
+- Libraries: `RCSwitch`, `U8g2`
 
 ### Building & Flashing
 
@@ -52,9 +52,10 @@ test/run.sh
 ```
 
 This compiles the actual sketch against lightweight Arduino stubs and runs
-34 checks covering button timing, the full interval sequence (exact RF signal
-counts), stop-mid-walk safety, the settings menu and display boot recovery
-(slow SSD1306 power-up, begin() retry, late init without power cycle).
+79 checks covering button timing, the full interval sequence (exact RF signal
+counts), stop-mid-walk safety, the settings menu, and display robustness
+(slow SSD1306 power-up, late init without power cycle, I2C bus recovery,
+RF-triggered re-init, frame deduplication and forced speed repaints).
 
 ## Usage
 

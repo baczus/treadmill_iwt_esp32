@@ -4,14 +4,15 @@
 #include <cstddef>
 
 #define INPUT_PULLUP 2
+#define OUTPUT 1
 #define HIGH 1
 #define LOW 0
-#define SSD1306_SWITCHCAPVCC 2
-#define SSD1306_WHITE 1
 
 unsigned long millis();
 void delay(unsigned long);
+void delayMicroseconds(unsigned long);
 void pinMode(int, int);
+void digitalWrite(int, int);
 int digitalRead(int);
 
 // Test hooks implemented in fake.cpp
@@ -21,8 +22,10 @@ void reset_fakes();
 
 struct SerialStub {
   void begin(unsigned long) {}
+  void setTxTimeoutMs(unsigned long) {}
   template <typename T> void print(T) {}
   template <typename T> void println(T) {}
+  int printf(const char*, ...) { return 0; }
   operator bool() const { return true; }
 };
 extern SerialStub Serial;

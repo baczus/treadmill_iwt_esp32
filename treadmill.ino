@@ -6,6 +6,14 @@
 
 RCSwitch tx;
 
+// Every RF burst goes through here so the display driver knows the I2C lines
+// were just exposed to the 433 MHz transmitter and re-inits the OLED afterwards.
+static void rfSend(unsigned long code, int pulseUs) {
+  tx.setPulseLength(pulseUs);
+  tx.send(code, 24);
+  displayNotifyRfBurst();
+}
+
 const unsigned long RF_UP    = 16776972UL;
 const unsigned long RF_DOWN  = 16776970UL;
 const unsigned long RF_STOP  = 16776971UL;
@@ -14,7 +22,6 @@ const unsigned long RF_START = 16776974UL;
 const int SIGNALS_PER_KMH       = 10;
 const int START_SPEED_TENTHS    = 10;
 const int INTERVAL_PAIRS        = 5;
-const int MIN_DISPLAY_SPEED_TENTHS = 10;
 
 int walkPhase = 0;
 int intervalPair = 0;
@@ -72,7 +79,7 @@ static void rfProcess(unsigned long now) {
     return;
   }
   if (now - rfLastTime >= (unsigned long)rfInterval) {
-    tx.send(rfCode, 24);
+    rfSend(rfCode, 425);
     rfCount--;
     // Advance the displayed speed one step per actual transmitted signal so the
     // number stays in lockstep with the progress bar and the treadmill.
@@ -99,8 +106,7 @@ static void stopWalk() {
   // remaining signals after the STOP and the treadmill speeds up again.
   rfBusy = false;
   rampActive = 0;
-  tx.setPulseLength(422);
-  tx.send(RF_STOP, 24);
+  rfSend(RF_STOP, 422);
   Serial.println("=== walking stopped by user ===");
   walkActive = false;
   walkPhase = 0;
@@ -118,6 +124,11 @@ int getDisplaySpeedTenths() {
 
 void setup() {
   Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT
+  // ESP32-C3 native USB: never let Serial.print block the loop when no host
+  // is reading (default is a 100 ms wait per write once the buffer is full).
+  Serial.setTxTimeoutMs(0);
+#endif
   Serial.println("boot");
 
   settingsInit();
@@ -163,23 +174,35 @@ void loop() {
     }
   }
 
+  bool speedChanged = false;
   if (evUp == SHORT_PRESS || evUp == REPEAT) {
     speedTenths++;
+    speedChanged = true;
     Serial.println("speed up");
-    tx.setPulseLength(425);
-    tx.send(RF_UP, 24);
   }
   if (evDown == SHORT_PRESS || evDown == REPEAT) {
-    // Treadmill cannot go below 1.0 km/h: always transmit, but clamp what we show
-    tx.setPulseLength(425);
-    tx.send(RF_DOWN, 24);
-    if (speedTenths > MIN_DISPLAY_SPEED_TENTHS) speedTenths--;
+    // Every DOWN pulse lowers the real speed, so mirror it in speedTenths too
+    // (clamped at 0). Gating the decrement at 1.0 km/h made the display stop
+    // tracking while only the RF signal kept going.
+    if (speedTenths > 0) speedTenths--;
+    speedChanged = true;
     Serial.println("speed down");
   }
 
   if (walkActive) runWalkSequence(now);
 
-  updateDisplay(statusMsg, getDisplaySpeedTenths(), walkPhase, intervalPair, now, phaseTimer, phaseTotalSec);
+  // Draw before transmitting: tx.send() blocks for ~160 ms (3 repeats of a
+  // 24-bit frame), so rendering afterwards made the new speed appear late.
+  updateDisplay(statusMsg, getDisplaySpeedTenths(), walkPhase, intervalPair,
+                now, phaseTimer, phaseTotalSec, speedChanged);
+
+  if (evUp == SHORT_PRESS || evUp == REPEAT) {
+    rfSend(RF_UP, 425);
+  }
+  if (evDown == SHORT_PRESS || evDown == REPEAT) {
+    rfSend(RF_DOWN, 425);
+  }
+
   delay(10);
 }
 
@@ -190,8 +213,7 @@ void runWalkSequence(unsigned long now) {
   }
   switch (walkPhase) {
     case 1:
-      tx.setPulseLength(422);
-      tx.send(RF_STOP, 24);
+      rfSend(RF_STOP, 422);
       Serial.println("stop sent");
       setStatus("Init");
       phaseTimer = now;
@@ -201,8 +223,7 @@ void runWalkSequence(unsigned long now) {
 
     case 2:
       if (now - phaseTimer >= 20000) {
-        tx.setPulseLength(424);
-        tx.send(RF_START, 24);
+        rfSend(RF_START, 424);
         Serial.println("start sent");
         setStatus("Starting");
         speedTenths = START_SPEED_TENTHS;
