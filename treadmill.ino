@@ -302,9 +302,17 @@ void runWalkSequence(unsigned long now) {
           setStatus("Speeding");
         } else {
           if (cooldownEnabled) {
-            rfStart(RF_DOWN, 40, 200, 8);
-            phaseTimer = now;
+            // Ramp down from the actual current speed. A hardcoded 40 only
+            // reaches zero when Base is left at the 4.0 km/h default.
+            int cooldownSignals = speedTenths;
+            if (cooldownSignals > 0) {
+              rfStart(RF_DOWN, cooldownSignals, 200, 8);
+              phaseTimer = now;
+            }
           } else {
+            // No gradual cooldown, but never leave the belt running: send a
+            // STOP before completing the sequence.
+            if (speedTenths > 0) rfSend(RF_STOP, 422);
             speedTenths = 0;
           }
           Serial.println("slow interval done, entering cooldown");

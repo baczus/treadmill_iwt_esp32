@@ -33,12 +33,12 @@ stateDiagram-v2
     P4_WARMUP --> P5_FAST : after N min, +step
     P5_FAST --> P6_SLOW : after N min, −step
     P6_SLOW --> P5_FAST : next pair, +step (until cycle 5/5)
-    P6_SLOW --> P7_COOLDOWN : all pairs done, −40 signals
+    P6_SLOW --> P7_COOLDOWN : all pairs done, −current speed signals
     P7_COOLDOWN --> P8_COMPLETE : queue drained
     P8_COMPLETE --> [*] : after 3s, "Ready"
     note right of P7_COOLDOWN
         if Cool = Off:
-        skip slowdown,
+        send STOP immediately,
         go straight to complete
     end note
 ```
@@ -54,8 +54,8 @@ stateDiagram-v2
 | 5→6 | `−stepSizeSignals` | TX | **base** | →`Slow` | — |
 | 6 – SLOW | wait N min | N min | **base** | `Slow` | `Cycle: X/5` |
 | 6→5 *(×4)* | `+stepSizeSignals` | TX | **base+step** | →`Fast` | cycle 2/5…5/5 |
-| 6→7 (exit) | — | — | — | →`Cooling` | — |
-| 7 – COOLDOWN | rapid slowdown (−40 sig, if enabled) | ~8s TX | →0 | `Cooling` | `Cooldown...` |
+| 6→7 (exit) | `−speedTenths` (or STOP if Cool off) | — | — | →`Cooling` | — |
+| 7 – COOLDOWN | rapid slowdown (−current speed sig, if enabled) | 200 ms/sig | →0 | `Cooling` | `Cooldown...` |
 | 8 – COMPLETE | wait 3s, reset | 3s | 0 | →`Ready` | `Complete!` |
 
 ## Key constants & variables
@@ -179,7 +179,7 @@ Hold START for 3 s (only when idle, `walkActive == false`) to enter settings.
 The logic runs on a PC without hardware:
 
 ```sh
-test/run.sh    # builds with g++ and runs 79 checks
+test/run.sh    # builds with g++ and runs 86 checks
 ```
 
 - `test/stubs/` — Arduino/RCSwitch/Wire/U8g2/Preferences stubs, fake clock and buttons,

@@ -42,6 +42,19 @@ static int last_pulse(unsigned long code) {
   return -1;
 }
 
+// Replay the RF log the way the treadmill would: UP speeds up, DOWN slows
+// down (never below zero) and STOP stops. This tracks the *real* belt speed,
+// which is not the same as the clamped value the UI displays.
+static int treadmill_speed_after_log() {
+  int s = 0;
+  for (auto& e : rf_log) {
+    if (e.code == RF_UP) s++;
+    else if (e.code == RF_DOWN && s > 0) s--;
+    else if (e.code == RF_STOP) s = 0;
+  }
+  return s;
+}
+
 // Simulate a quick tap on a button through loop()
 static void tap(int idx) {
   set_button(idx, true);
@@ -451,8 +464,28 @@ static void test_full_walk_without_cooldown() {
   int down_total = count_code(RF_DOWN);
   printf("  no-cooldown up=%d down=%d\n", up_total, down_total);
   CHECK(up_total == (baseTenths_ - 10) + step_ * 5);
-  CHECK(down_total == step_ * 5);               // no extra 40-signal cooldown
+  CHECK(down_total == step_ * 5);               // no gradual cooldown
   CHECK(getDisplaySpeedTenths() == 0);
+  CHECK(treadmill_speed_after_log() == 0);      // belt must actually be stopped
+  CHECK(count_code(RF_STOP) >= 2);              // initial + final stop
+}
+
+static void test_full_walk_custom_base_ends_stopped() {
+  reset_state();
+  phaseDurationMinutes = 1;
+  baseTenths = 60;                              // 6.0 km/h, not the 4.0 default
+
+  const int step_ = 35;
+
+  tap(2);
+  bool ok = run_until([]{ return !walkActive; }, 20 * 60000UL);
+  CHECK(ok);
+
+  CHECK(count_code(RF_UP) == (60 - 10) + step_ * 5);
+  // Cooldown must undo the actual current speed, not a hardcoded 40 signals.
+  CHECK(count_code(RF_DOWN) == step_ * 5 + 60);
+  CHECK(getDisplaySpeedTenths() == 0);
+  CHECK(treadmill_speed_after_log() == 0);
 }
 
 static void test_no_stop_before_start_when_disabled() {
@@ -508,6 +541,7 @@ int main() {
   test_rf_send_notifies_display();
   test_full_walk_sequence();
   test_full_walk_without_cooldown();
+  test_full_walk_custom_base_ends_stopped();
   test_no_stop_before_start_when_disabled();
   test_stop_mid_walk_sends_stop_and_resets();
 
